@@ -1,6 +1,7 @@
 from django.db import models
 from django.contrib.auth import get_user_model
 from django.core.validators import MinValueValidator
+from django.utils import timezone
 
 User = get_user_model()
 
@@ -8,7 +9,7 @@ User = get_user_model()
 class Payment(models.Model):
     """Модель Платежа для сбора"""
 
-    user = models.ForeignKey(
+    author = models.ForeignKey(
         User,
         on_delete=models.CASCADE,
         verbose_name='Автор платежа',
@@ -61,14 +62,18 @@ class Collect(models.Model):
         'Описание',
         max_length=1024,
     )
-    planned_amount = models.PositiveIntegerField(
+    target_amount = models.DecimalField(
         'Запланированная сумма',
+        max_digits=13,
+        decimal_places=2,
     )
-    current_amount = models.PositiveIntegerField(
+    current_amount = models.DecimalField(
         'Собранная на данный момент сумма',
+        max_digits=13,
+        decimal_places=2,
         default=0,
     )
-    number_of_people = models.PositiveSmallIntegerField(
+    donors_count = models.PositiveSmallIntegerField(
         'Количество человек, сделавших пожертвование',
         default=0,
     )
@@ -77,22 +82,28 @@ class Collect(models.Model):
         upload_to='collecting/images',
         default=None,
     )
-    date_of_completion = models.DateTimeField(
+    end_date = models.DateTimeField(
         'Дата и время завершения сбора',
+        default=timezone.now(),
     )
-    collection_feed = models.ForeignKey(
-        'CollectionFeed',
-        verbose_name='Лента сбора',
-        on_delete=models.CASCADE,
+    created_at = models.DateTimeField(
+        'Дата создания сбора',
+        auto_now_add=True,
     )
 
 
 class CollectionFeed(models.Model):
     """Модель ленты сбора"""
-
+    
+    collect = models.ForeignKey(
+        Collect,
+        verbose_name='Лента сбора',
+        on_delete=models.CASCADE,
+        related_name='feeds',
+    )
     author = models.ForeignKey(
         User,
-        verbose_name='Автор сбора',
+        verbose_name='Автор платежа',
         on_delete=models.CASCADE,
     )
     amount = models.PositiveIntegerField(
@@ -102,3 +113,12 @@ class CollectionFeed(models.Model):
         'Дата и время сбора',
         auto_now_add=True,
     )
+    
+    def save(self, *args, **kwargs):
+        # Вызываем оригинальный save
+        super().save(*args, **kwargs)
+        
+        # Обновляем общую сумму сбора
+        self.collect.current_amount += self.amount
+        self.collect.donors_count += 1
+        self.collect.save()
